@@ -15,7 +15,7 @@ import (
 )
 
 // Version is reported by --version.
-var Version = "0.3.0"
+var Version = "0.3.1"
 
 // NewRootCmd builds the full command tree.
 func NewRootCmd() *cobra.Command {

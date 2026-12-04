@@ -2,6 +2,15 @@
 
 All notable changes to elgit are documented here. The format follows the release-notes markers consumed by the release workflow: each version's notes sit between `RELEASE:START` and `RELEASE:END` comments and become the GitHub Release body verbatim.
 
+<!-- RELEASE:START 0.3.1 -->
+## 0.3.1 - 2026-12-04
+
+### Fixed
+
+- Unmerged index stages left behind by a conflicted `git stash apply` (without `MERGE_HEAD`) now surface cleanly instead of letting `git stash push` fail later with `error: could not write index` (exit 128). Before any mutating workflow (`sync`, `switch`, `publish`, `unpublish`, `undo`, `merge`, `commit`) touches the repository, elgit clears stale unmerged stages whose working-tree file already matches `HEAD`, and stops early with recovery commands (naming the tracked `stash@{N}` from the ledger when present) when real conflict markers or local edits remain.
+
+<!-- RELEASE:END 0.3.1 -->
+
 <!-- RELEASE:START 0.3.0 -->
 ## 0.3.0 - 2026-10-16
 
