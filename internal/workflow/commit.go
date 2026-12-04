@@ -2,10 +2,7 @@ package workflow
 
 import (
 	"context"
-	"fmt"
 	"strings"
-
-	"github.com/EstebanForge/elgit/internal/safety"
 )
 
 // CommitRequest is one commit flow: what to stage and the message parts.
@@ -57,12 +54,8 @@ func (w *Workflow) CommitGate(ctx context.Context, req CommitRequest) (bool, err
 func (w *Workflow) Commit(ctx context.Context, req CommitRequest) (CommitResult, error) {
 	var res CommitResult
 
-	kind, err := safety.InProgressOp(ctx, w.Repo.Git)
-	if err != nil {
+	if err := w.checkInProgress(ctx, "committing"); err != nil {
 		return res, err
-	}
-	if kind != "" {
-		return res, fmt.Errorf("a %s is in progress; finish or abort it before committing", kind)
 	}
 	// Refuse detached HEAD: elgit flows are branch-oriented, and a commit
 	// on a detached HEAD is easy to lose. The branch name itself is not

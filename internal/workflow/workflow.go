@@ -41,12 +41,8 @@ func (w *Workflow) printf(format string, a ...any) {
 // guard refuses mutating work while git is mid-operation, off a branch,
 // or before the first commit exists.
 func (w *Workflow) guard(ctx context.Context) error {
-	kind, err := safety.InProgressOp(ctx, w.Repo.Git)
-	if err != nil {
+	if err := w.checkInProgress(ctx, "running elgit"); err != nil {
 		return err
-	}
-	if kind != "" {
-		return fmt.Errorf("a %s is in progress; finish or abort it before running elgit", kind)
 	}
 	if _, err := w.Repo.CurrentBranch(ctx); err != nil {
 		return err
@@ -55,6 +51,52 @@ func (w *Workflow) guard(ctx context.Context) error {
 		return errors.New("the repository has no commits yet")
 	}
 	return nil
+}
+
+// checkInProgress refuses mutating work when git has an active operation
+// or unresolved index conflicts. Stale unmerged stages whose working tree
+// file already matches HEAD are cleared automatically before failing.
+func (w *Workflow) checkInProgress(ctx context.Context, verb string) error {
+	kind, err := safety.InProgressOp(ctx, w.Repo.Git)
+	if err != nil {
+		return err
+	}
+	if kind == "" {
+		return nil
+	}
+	if kind == "conflict" {
+		remaining, healErr := safety.HealStaleUnmerged(ctx, w.Repo.Git, w.Out)
+		if healErr != nil {
+			return healErr
+		}
+		if len(remaining) == 0 {
+			return nil
+		}
+		return w.unmergedError(ctx, remaining)
+	}
+	return fmt.Errorf("a %s is in progress; finish or abort it before %s", kind, verb)
+}
+
+func (w *Workflow) unmergedError(ctx context.Context, files []string) error {
+	ue := &UnmergedError{Files: files, StashIndex: -1}
+	led, err := safety.LoadLedger(ctx, w.Repo.Git)
+	if err != nil {
+		return ue
+	}
+	branch, err := w.Repo.CurrentBranch(ctx)
+	if err != nil {
+		return ue
+	}
+	for _, purpose := range []string{purposeSync, purposeSwitch} {
+		if entry, ok := led.Find(branch, purpose); ok {
+			if idx, found := safety.StashIndexByOID(ctx, w.Repo.Git, entry.StashOID); found {
+				ue.StashIndex = idx
+				ue.StashOID = entry.StashOID
+				break
+			}
+		}
+	}
+	return ue
 }
 
 // remoteName returns the configured remote, or "" when none exists.
@@ -237,6 +279,29 @@ func (e *RestoreConflictError) Remedies() string {
 		return fmt.Sprintf("resolve the conflicts in your working tree, then drop the applied stash entry: git stash drop stash@{%d}", e.Index)
 	}
 	return "resolve the conflicts in your working tree, then drop the applied stash entry (find it with: git stash list)"
+}
+
+// UnmergedError reports unresolved index conflicts (e.g. from a prior
+// conflicted stash apply) before elgit attempts any mutating operation.
+type UnmergedError struct {
+	Files      []string
+	StashIndex int // -1 when no matching stash is on the stack
+	StashOID   string
+}
+
+func (e *UnmergedError) Error() string {
+	return fmt.Sprintf("unresolved conflicts in %s; resolve them before running elgit", strings.Join(e.Files, ", "))
+}
+
+// Remedies prints exact recovery commands without risking local changes.
+func (e *UnmergedError) Remedies() string {
+	targets := strings.Join(e.Files, " ")
+	if e.StashIndex >= 0 {
+		return fmt.Sprintf("resolve the conflicts and run: git add %s && git stash drop stash@{%d}\nor reset to HEAD (keeping your changes in stash@{%d}): git restore --source=HEAD --staged --worktree -- %s",
+			targets, e.StashIndex, e.StashIndex, targets)
+	}
+	return fmt.Sprintf("resolve the conflicts and run: git add %s\nor reset to HEAD: git restore --source=HEAD --staged --worktree -- %s",
+		targets, targets)
 }
 
 func shortOID(oid string) string {

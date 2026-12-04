@@ -372,3 +372,85 @@ func TestWarnPendingEmptyBranchWarnsAll(t *testing.T) {
 		t.Errorf("WarnPending(main) = %q, want no feature entry", onlyMain.String())
 	}
 }
+
+func TestInProgressUnmergedStashAndHeal(t *testing.T) {
+	g := setup(t)
+	ctx := context.Background()
+
+	if err := os.WriteFile(filepath.Join(g.Dir, "f.txt"), []byte("line1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Mutate(ctx, "add", "."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Mutate(ctx, "commit", "-m", "base"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create a stash on base, advance main, then apply the stash to force UU without MERGE_HEAD.
+	if err := os.WriteFile(filepath.Join(g.Dir, "f.txt"), []byte("stashed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Mutate(ctx, "stash", "push", "-m", "local"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(g.Dir, "f.txt"), []byte("upstream\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Mutate(ctx, "add", "."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Mutate(ctx, "commit", "-m", "upstream"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Mutate(ctx, "stash", "apply"); err == nil {
+		t.Fatal("expected stash apply conflict")
+	}
+
+	files, err := UnmergedFiles(ctx, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files[0] != "f.txt" {
+		t.Fatalf("UnmergedFiles = %v, want [f.txt]", files)
+	}
+	kind, err := InProgressOp(ctx, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kind != "conflict" {
+		t.Fatalf("InProgressOp = %q, want conflict", kind)
+	}
+
+	// With conflict markers in worktree, HealStaleUnmerged must leave it alone.
+	var buf bytes.Buffer
+	rem, err := HealStaleUnmerged(ctx, g, &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rem) != 1 || rem[0] != "f.txt" {
+		t.Fatalf("HealStaleUnmerged with markers = %v, want [f.txt]", rem)
+	}
+
+	// When worktree already matches HEAD, HealStaleUnmerged clears stale index stages.
+	if err := os.WriteFile(filepath.Join(g.Dir, "f.txt"), []byte("upstream\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rem, err = HealStaleUnmerged(ctx, g, &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rem) != 0 {
+		t.Fatalf("HealStaleUnmerged when matching HEAD = %v, want empty", rem)
+	}
+	if !strings.Contains(buf.String(), "cleared stale unmerged index on f.txt") {
+		t.Errorf("note = %q, want stale-index note", buf.String())
+	}
+	kind, err = InProgressOp(ctx, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kind != "" {
+		t.Errorf("InProgressOp after heal = %q, want empty", kind)
+	}
+}

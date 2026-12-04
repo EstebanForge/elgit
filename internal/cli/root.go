@@ -121,5 +121,10 @@ func printRemedies(cmd *cobra.Command, err error) {
 	var restore *workflow.RestoreConflictError
 	if errors.As(err, &restore) {
 		sayln(cmd.ErrOrStderr(), restore.Remedies())
+		return
+	}
+	var unmerged *workflow.UnmergedError
+	if errors.As(err, &unmerged) {
+		sayln(cmd.ErrOrStderr(), unmerged.Remedies())
 	}
 }

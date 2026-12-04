@@ -35,7 +35,9 @@ var stateMarkers = []struct{ name, kind string }{
 }
 
 // InProgressOp returns the kind of operation git has in progress, or ""
-// when the repository is clean of in-progress state.
+// when the repository is clean of in-progress state. Checks both state
+// marker files (merge, rebase, etc.) and unmerged index stages (e.g. from
+// a conflicted stash apply).
 func InProgressOp(ctx context.Context, g *gitx.Runner) (string, error) {
 	for _, m := range stateMarkers {
 		out, err := g.Query(ctx, "rev-parse", "--git-path", m.name)
@@ -50,7 +52,70 @@ func InProgressOp(ctx context.Context, g *gitx.Runner) (string, error) {
 			return m.kind, nil
 		}
 	}
+	unmerged, err := UnmergedFiles(ctx, g)
+	if err != nil {
+		return "", err
+	}
+	if len(unmerged) > 0 {
+		return "conflict", nil
+	}
 	return "", nil
+}
+
+// UnmergedFiles returns deduplicated repository-relative paths that have
+// unmerged index stages (UU/AA/DD). Works even on an unborn HEAD.
+func UnmergedFiles(ctx context.Context, g *gitx.Runner) ([]string, error) {
+	out, err := g.Query(ctx, "ls-files", "-u", "-z")
+	if err != nil {
+		return nil, fmt.Errorf("ls-files -u: %w", err)
+	}
+	if out == "" {
+		return nil, nil
+	}
+	seen := make(map[string]struct{})
+	var files []string
+	for _, rec := range strings.Split(out, "\x00") {
+		if rec == "" {
+			continue
+		}
+		_, path, ok := strings.Cut(rec, "\t")
+		if !ok || path == "" {
+			continue
+		}
+		if _, exists := seen[path]; exists {
+			continue
+		}
+		seen[path] = struct{}{}
+		files = append(files, path)
+	}
+	return files, nil
+}
+
+// HealStaleUnmerged clears unmerged index stages for paths whose working
+// tree file is already byte-for-byte identical to HEAD, returning any
+// remaining unmerged paths that still have local differences or conflicts.
+// In fake mode nothing is modified and all unmerged paths are returned.
+func HealStaleUnmerged(ctx context.Context, g *gitx.Runner, out io.Writer) ([]string, error) {
+	files, err := UnmergedFiles(ctx, g)
+	if err != nil || len(files) == 0 {
+		return files, err
+	}
+	if g.Fake || !g.Ok(ctx, "rev-parse", "--verify", "--quiet", "HEAD") {
+		return files, nil
+	}
+	var remaining []string
+	for _, path := range files {
+		if g.Ok(ctx, "diff", "--quiet", "HEAD", "--", path) {
+			if _, rerr := g.Mutate(ctx, "restore", "--source=HEAD", "--staged", "--", path); rerr != nil {
+				remaining = append(remaining, path)
+				continue
+			}
+			_, _ = fmt.Fprintf(out, "Note: cleared stale unmerged index on %s (working tree matches HEAD).\n", path) //nolint:errcheck // best-effort progress note
+			continue
+		}
+		remaining = append(remaining, path)
+	}
+	return remaining, nil
 }
 
 // Lock is an advisory lock preventing concurrent elgit runs in one

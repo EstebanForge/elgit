@@ -850,3 +850,44 @@ func TestSyncAskAbortExternalTargetStaysPut(t *testing.T) {
 		t.Errorf("stash created despite abort: %q", out)
 	}
 }
+
+func TestSyncStopsOnUnmergedIndexAndHealsStale(t *testing.T) {
+	w, buf, base, work := setup(t)
+	ctx := context.Background()
+
+	peerCommit(t, base, "a.txt", "remote\n")
+	writeFile(t, filepath.Join(work, "a.txt"), "local\n")
+
+	err := w.Sync(ctx, SyncOptions{})
+	var restoreErr *RestoreConflictError
+	if !errors.As(err, &restoreErr) {
+		t.Fatalf("first sync err = %v, want RestoreConflictError", err)
+	}
+
+	// Re-running sync while UU exists must stop before fetch/stash push.
+	buf.Reset()
+	err = w.Sync(ctx, SyncOptions{})
+	var unmergedErr *UnmergedError
+	if !errors.As(err, &unmergedErr) {
+		t.Fatalf("second sync err = %v, want UnmergedError", err)
+	}
+	if strings.Contains(buf.String(), "Fetching") || strings.Contains(buf.String(), "Saving local changes") {
+		t.Errorf("sync proceeded past guard on unmerged index: %q", buf.String())
+	}
+	if !strings.Contains(unmergedErr.Remedies(), "stash@{0}") || !strings.Contains(unmergedErr.Remedies(), "a.txt") {
+		t.Errorf("remedies = %q, want stash@{0} and a.txt", unmergedErr.Remedies())
+	}
+
+	// Restoring worktree to HEAD without git add leaves stale UU; sync auto-heals
+	// the index instead of crashing on stash push. Dropping the handled stash
+	// lets sync complete cleanly.
+	writeFile(t, filepath.Join(work, "a.txt"), "remote\n")
+	runGit(t, work, "stash", "drop", "stash@{0}")
+	buf.Reset()
+	if err := w.Sync(ctx, SyncOptions{}); err != nil {
+		t.Fatalf("sync after worktree matches HEAD: %v", err)
+	}
+	if !strings.Contains(buf.String(), "cleared stale unmerged index on a.txt") {
+		t.Errorf("output = %q, want auto-heal note", buf.String())
+	}
+}
