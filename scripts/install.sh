@@ -143,7 +143,7 @@ install_binary() {
 main() {
     require_cmd uname
     require_cmd grep
-    require_cmd tar
+    require_cmd unzip
 
     local platform
     platform="$(detect_platform)"
@@ -179,18 +179,18 @@ main() {
         fi
     fi
 
-    local asset="${BINARY}-${platform}-${VERSION}.tar.gz"
+    local asset="${BINARY}-${platform}-${VERSION}.zip"
     local url="https://github.com/${REPO}/releases/download/${VERSION}/${asset}"
     info "Platform: ${platform}"
     info "Version: ${VERSION}"
 
     info "Downloading ${asset}..."
-    local tmp_tar
-    tmp_tar="$(download "$url")"
+    local tmp_zip
+    tmp_zip="$(download "$url")"
 
     local tmp_dir
     tmp_dir="$(mktemp -d)"
-    tar -xzf "$tmp_tar" -C "$tmp_dir"
+    unzip -q "$tmp_zip" -d "$tmp_dir"
 
     local tmp_bin="${tmp_dir}/${BINARY}-${platform}"
     if [[ ! -f "$tmp_bin" ]]; then
@@ -208,7 +208,7 @@ main() {
     mkdir -p "${HOME}/.config/elgit"
     echo "$VERSION" > "${HOME}/.config/elgit/.version"
 
-    rm -rf "$tmp_dir" "$tmp_tar"
+    rm -rf "$tmp_dir" "$tmp_zip"
 
     ensure_path_hint "$dest_dir"
 

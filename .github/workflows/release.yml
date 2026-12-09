@@ -112,6 +112,13 @@ jobs:
           mkdir -p dist
           GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -ldflags "-s -w" -trimpath -o dist/elgit-darwin-arm64 ./cmd/elgit
           GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-s -w" -trimpath -o dist/elgit-darwin-amd64 ./cmd/elgit
+      - name: Optional release signing
+        if: ${{ vars.RELEASE_SIGN == '1' }}
+        env:
+          SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
+        run: |
+          codesign --force --options runtime --sign "$SIGN_IDENTITY" dist/elgit-darwin-arm64
+          codesign --force --options runtime --sign "$SIGN_IDENTITY" dist/elgit-darwin-amd64
       - name: Create macOS universal binary
         run: |
           lipo -create -output dist/elgit dist/elgit-darwin-arm64 dist/elgit-darwin-amd64
@@ -146,20 +153,20 @@ jobs:
           cd dist
           chmod +x elgit-darwin-arm64 elgit-darwin-amd64 elgit-linux-amd64 elgit-linux-arm64 elgit
 
-          # Versioned per-platform tarballs (used by scripts/install.sh).
-          tar -czf "elgit-darwin-arm64-${VERSION}.tar.gz" elgit-darwin-arm64
-          tar -czf "elgit-darwin-amd64-${VERSION}.tar.gz" elgit-darwin-amd64
-          tar -czf "elgit-linux-amd64-${VERSION}.tar.gz" elgit-linux-amd64
-          tar -czf "elgit-linux-arm64-${VERSION}.tar.gz" elgit-linux-arm64
+          # Versioned per-platform zips (used by scripts/install.sh).
+          zip -q -X "elgit-darwin-arm64-${VERSION}.zip" elgit-darwin-arm64
+          zip -q -X "elgit-darwin-amd64-${VERSION}.zip" elgit-darwin-amd64
+          zip -q -X "elgit-linux-amd64-${VERSION}.zip" elgit-linux-amd64
+          zip -q -X "elgit-linux-arm64-${VERSION}.zip" elgit-linux-arm64
 
           # Unversioned Homebrew-facing archives with the plain binary name.
           mkdir -p macos linux-amd64 linux-arm64
           cp elgit macos/elgit
           cp elgit-linux-amd64 linux-amd64/elgit
           cp elgit-linux-arm64 linux-arm64/elgit
-          tar -czf elgit-macos-universal.tar.gz -C macos elgit
-          tar -czf elgit-linux-amd64.tar.gz -C linux-amd64 elgit
-          tar -czf elgit-linux-arm64.tar.gz -C linux-arm64 elgit
+          zip -q -X elgit-macos-universal.zip -j macos/elgit
+          zip -q -X elgit-linux-amd64.zip -j linux-amd64/elgit
+          zip -q -X elgit-linux-arm64.zip -j linux-arm64/elgit
           rm -rf macos linux-amd64 linux-arm64
       - name: Generate checksums
         env:
@@ -167,13 +174,13 @@ jobs:
         run: |
           cd dist
           sha256sum \
-            "elgit-darwin-arm64-${VERSION}.tar.gz" \
-            "elgit-darwin-amd64-${VERSION}.tar.gz" \
-            "elgit-linux-amd64-${VERSION}.tar.gz" \
-            "elgit-linux-arm64-${VERSION}.tar.gz" \
-            "elgit-macos-universal.tar.gz" \
-            "elgit-linux-amd64.tar.gz" \
-            "elgit-linux-arm64.tar.gz" \
+            "elgit-darwin-arm64-${VERSION}.zip" \
+            "elgit-darwin-amd64-${VERSION}.zip" \
+            "elgit-linux-amd64-${VERSION}.zip" \
+            "elgit-linux-arm64-${VERSION}.zip" \
+            "elgit-macos-universal.zip" \
+            "elgit-linux-amd64.zip" \
+            "elgit-linux-arm64.zip" \
             > checksums.txt
       - name: Verify release outputs
         env:
@@ -181,13 +188,13 @@ jobs:
         run: |
           set -e
           expected_files=(
-            "dist/elgit-darwin-arm64-${VERSION}.tar.gz"
-            "dist/elgit-darwin-amd64-${VERSION}.tar.gz"
-            "dist/elgit-linux-amd64-${VERSION}.tar.gz"
-            "dist/elgit-linux-arm64-${VERSION}.tar.gz"
-            "dist/elgit-macos-universal.tar.gz"
-            "dist/elgit-linux-amd64.tar.gz"
-            "dist/elgit-linux-arm64.tar.gz"
+            "dist/elgit-darwin-arm64-${VERSION}.zip"
+            "dist/elgit-darwin-amd64-${VERSION}.zip"
+            "dist/elgit-linux-amd64-${VERSION}.zip"
+            "dist/elgit-linux-arm64-${VERSION}.zip"
+            "dist/elgit-macos-universal.zip"
+            "dist/elgit-linux-amd64.zip"
+            "dist/elgit-linux-arm64.zip"
             "dist/checksums.txt"
           )
           for file in "${expected_files[@]}"; do
@@ -231,13 +238,13 @@ jobs:
           draft: false
           prerelease: ${{ needs.resolve.outputs.is_prerelease == 'true' }}
           files: |
-            dist/elgit-darwin-arm64-${{ needs.resolve.outputs.version }}.tar.gz
-            dist/elgit-darwin-amd64-${{ needs.resolve.outputs.version }}.tar.gz
-            dist/elgit-linux-amd64-${{ needs.resolve.outputs.version }}.tar.gz
-            dist/elgit-linux-arm64-${{ needs.resolve.outputs.version }}.tar.gz
-            dist/elgit-macos-universal.tar.gz
-            dist/elgit-linux-amd64.tar.gz
-            dist/elgit-linux-arm64.tar.gz
+            dist/elgit-darwin-arm64-${{ needs.resolve.outputs.version }}.zip
+            dist/elgit-darwin-amd64-${{ needs.resolve.outputs.version }}.zip
+            dist/elgit-linux-amd64-${{ needs.resolve.outputs.version }}.zip
+            dist/elgit-linux-arm64-${{ needs.resolve.outputs.version }}.zip
+            dist/elgit-macos-universal.zip
+            dist/elgit-linux-amd64.zip
+            dist/elgit-linux-arm64.zip
             dist/checksums.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -270,6 +277,7 @@ jobs:
               inputs: {
                 formula: 'elgit',
                 tag: '${{ needs.resolve.outputs.version }}',
-                repository: '${{ github.repository }}'
+                repository: '${{ github.repository }}',
+                ext: 'zip'
               }
             })
