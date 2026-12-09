@@ -2,6 +2,17 @@
 
 All notable changes to elgit are documented here. The format follows the release-notes markers consumed by the release workflow: each version's notes sit between `RELEASE:START` and `RELEASE:END` comments and become the GitHub Release body verbatim.
 
+<!-- RELEASE:START 0.3.2 -->
+## 0.3.2 - 2026-12-09
+
+### Changed
+
+- macOS release binaries are Developer ID signed and notarized (identifier `xyz.actitud.elgit`), so Gatekeeper opens downloads with no right-click override. Bare executables carry no embedded notary ticket; macOS validates them online against the Developer ID.
+- Release assets are zip archives now: a `elgit-macos-universal.zip` (the Apple-notary-submitted artifact), versioned per-arch darwin and linux zips, and unversioned Homebrew-facing zips. `scripts/install.sh` and the Homebrew formula moved to the new suffix.
+- Releases build on the dev machine: `just release-darwin` cross-builds, signs, and notarizes. The dispatch-only workflow stays as a fallback and packages the same zip layout.
+
+<!-- RELEASE:END 0.3.2 -->
+
 <!-- RELEASE:START 0.3.1 -->
 ## 0.3.1 - 2026-12-04
 
