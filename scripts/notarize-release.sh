@@ -68,6 +68,8 @@ fi
 	&& cp elgit-linux-arm64 linux-arm64/elgit \
 	&& zip -q -X elgit-linux-amd64.zip -j linux-amd64/elgit \
 	&& zip -q -X elgit-linux-arm64.zip -j linux-arm64/elgit \
+	&& zip -q -X "elgit-linux-amd64-${VERSION}.zip" elgit-linux-amd64 \
+	&& zip -q -X "elgit-linux-arm64-${VERSION}.zip" elgit-linux-arm64 \
 	&& rm -rf linux-amd64 linux-arm64)
 
 echo "submitting ${DIST_DIR}/elgit-macos-universal.zip to Apple notary"
